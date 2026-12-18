@@ -98,11 +98,6 @@
           <option value="12" selected>Depth 12 (Seimbang)</option>
           <option value="16">Depth 16 (Lebih dalam)</option>
         </select>
-        <select id="scaleSelect" class="form-select form-select-sm bg-dark text-light border-secondary" style="width:auto">
-          <option value="wiki_std" selected>Wiki: Standard (1 / 3.5 / 3.5 / 5.25 / 10)</option>
-          <option value="wiki_berliner">Wiki: Berliner 1999 (1 / 3.2 / 3.33 / 5.1 / 8.8)</option>
-          <option value="wiki_kaufman">Wiki: Kaufman 2021 (Dinamis + Pair Bonus)</option>
-        </select>
         <button class="btn btn-sm btn-outline-light" id="btnFlip">Flip Board</button>
       </div>
     </div>
@@ -149,7 +144,7 @@
           </div>
 
           <div class="board-stage">
-            <div class="eval-wrap" title="Evaluasi posisi (Putih vs Hitam)">
+            <div class="eval-wrap" title="Evaluasi posisi Stockfish 19 (Putih vs Hitam)">
               <span class="eval-label" id="evalTopLabel">B</span>
               <div class="eval-bar"><div class="eval-fill" id="evalFill"></div></div>
               <span class="eval-label" id="evalText">0.0</span>
@@ -221,10 +216,7 @@
       mate: { title: "Checkmate", svg: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 18h16v2H4v-2zm1-2L3.5 8l5 3.5L12 6l3.5 5.5 5-3.5L19 16H5z"/></svg>` }
     };
     const FILES = "abcdefgh";
-    const WIKI_SCALES = {
-      wiki_std: { p: 1, n: 3.5, b: 3.5, r: 5.25, q: 10, k: 0 },
-      wiki_berliner: { p: 1, n: 3.2, b: 3.33, r: 5.1, q: 8.8, k: 0 }
-    };
+    const PIECE_CP = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
     const START_BOARD = [
       [{color:"b",type:"r"},{color:"b",type:"n"},{color:"b",type:"b"},{color:"b",type:"q"},{color:"b",type:"k"},{color:"b",type:"b"},{color:"b",type:"n"},{color:"b",type:"r"}],
       Array.from({length:8},()=>({color:"b",type:"p"})),
@@ -328,115 +320,92 @@
       return clocks;
     }
 
-    function countSide(board, isWhite) {
-      const c = { p: 0, n: 0, b: 0, r: 0, q: 0 };
+    function boardMaterialCp(board, color) {
+      let total = 0;
       for (const row of board) for (const sq of row) {
-        if (!sq || (sq.color === "w") !== isWhite) continue;
-        if (sq.type in c) c[sq.type]++;
+        if (sq && sq.color === color) total += PIECE_CP[sq.type] || 0;
       }
-      return c;
+      return total;
     }
-    function kaufmanSideValue(cnt) {
-      let base = cnt.p * 0.9 + cnt.n * 3.2 + cnt.b * 3.3 + cnt.r * 4.8;
-      if (cnt.b >= 2) base += 0.4;
-      if (cnt.q >= 1) base += 9.4 + (cnt.q - 1) * 8.7;
-      if (cnt.q === 0 && cnt.r > 0) base += cnt.r * 0.4;
-      return base;
-    }
-    function materialBalance(board, scaleKey) {
-      if (scaleKey === "wiki_kaufman") return kaufmanSideValue(countSide(board, true)) - kaufmanSideValue(countSide(board, false));
-      const vals = WIKI_SCALES[scaleKey] || WIKI_SCALES.wiki_std;
-      let score = 0;
-      for (const row of board) for (const sq of row) if (sq) score += (sq.color === "w" ? 1 : -1) * (vals[sq.type] || 0);
-      return score;
-    }
+
     function squareToRC(sq) { return [8 - Number(sq[1]), FILES.indexOf(sq[0])]; }
+
     function formatEval(ev) {
       if (!ev) return "-";
       if (ev.mate !== null && ev.mate !== undefined) return `M${ev.mate > 0 ? "+" : ""}${ev.mate}`;
       if (ev.cp !== null && ev.cp !== undefined) return `${ev.cp / 100 > 0 ? "+" : ""}${(ev.cp / 100).toFixed(2)}`;
       return "-";
     }
-    function updateEvalBar(ev, fallbackMat) {
+
+    function updateEvalBar(ev) {
       const fill = document.getElementById("evalFill"), text = document.getElementById("evalText"), topLabel = document.getElementById("evalTopLabel");
       let whiteShare = 0.5, label = "0.0";
       if (ev && ev.mate !== null && ev.mate !== undefined) { whiteShare = ev.mate > 0 ? 1 : 0; label = `M${Math.abs(ev.mate)}`; }
       else if (ev && ev.cp !== null && ev.cp !== undefined) { const p = ev.cp / 100; whiteShare = 0.5 + 0.5 * Math.tanh(p / 4.5); label = `${p > 0 ? "+" : ""}${p.toFixed(1)}`; }
-      else { whiteShare = 0.5 + 0.5 * Math.tanh(fallbackMat / 8); label = `${fallbackMat > 0 ? "+" : ""}${fallbackMat.toFixed(1)}*`; }
       const pct = Math.max(4, Math.min(96, (flipped ? 1 - whiteShare : whiteShare) * 100));
       fill.style.background = "#f8fafc"; fill.style.top = `${100 - pct}%`; fill.style.bottom = "0"; fill.style.height = `${pct}%`;
       topLabel.textContent = flipped ? "W" : "B"; text.textContent = label;
     }
-    function isSacrificeMove(beforeBoard, afterBoard, mv) {
-      const vals = WIKI_SCALES.wiki_std;
-      const beforeMat = materialBalance(beforeBoard, "wiki_std");
-      const afterMat = materialBalance(afterBoard, "wiki_std");
-      const matDelta = mv.color === "w" ? (afterMat - beforeMat) : (beforeMat - afterMat);
-      const movedPiece = beforeBoard[mv.from[0]]?.[mv.from[1]];
-      const pieceVal = movedPiece ? (vals[movedPiece.type] || 0) : 0;
-      const directSac = matDelta <= -0.9 && pieceVal >= 1;
-      const checkSac = mv.isCheck && (matDelta <= -0.5 || pieceVal >= 3);
-      const winningSac = Math.abs(beforeMat) >= 4.0 && matDelta <= -1.0 && pieceVal >= 3;
-      return directSac || checkSac || winningSac;
-    }
-    function classifyByEval(beforeEv, afterEv, moverColor, isMate, plyIdx, beforeBoard, afterBoard, mv) {
+
+    function classifyByStockfish(beforeEv, afterEv, moverColor, isMate, plyIdx, beforeBoard, afterBoard, mv) {
       if (isMate) return { tag: "mate", deltaText: "Skakmat" };
       const toWhite = (ev) => !ev ? null : (ev.mate != null ? (ev.mate > 0 ? 10000 : -10000) : (ev.cp != null ? ev.cp : null));
       const b = toWhite(beforeEv), a = toWhite(afterEv);
-      const beforeMoverScore = b === null ? null : (moverColor === "w" ? b : -b);
-      const afterMoverScore = a === null ? null : (moverColor === "w" ? a : -a);
-      const sac = isSacrificeMove(beforeBoard, afterBoard, mv);
       if (b === null || a === null) {
-        if (sac) return { tag: "brilliant", deltaText: "Pengorbanan taktis (estimasi)" };
-        if (plyIdx <= 6) return { tag: "book", deltaText: "Pembukaan / teori" };
-        return { tag: "good", deltaText: "Estimasi cepat" };
+        if (plyIdx <= 6) return { tag: "book", deltaText: "Pembukaan (menunggu SF19)" };
+        return { tag: "good", deltaText: "Menunggu evaluasi SF19" };
       }
-      const lossCp = moverColor === "w" ? (b - a) : (a - b);
-      const isWinningMate = afterMoverScore >= 9900;
-      if (!isWinningMate && lossCp >= 250) return { tag: "blunder", deltaText: `Δ ${(lossCp / 100).toFixed(2)} pion` };
-      if (!isWinningMate && lossCp >= 100) return { tag: "mistake", deltaText: `Δ ${(lossCp / 100).toFixed(2)} pion` };
-      const keepsAdvantage = afterMoverScore >= -250 || isWinningMate;
-      const alreadyWinning = beforeMoverScore >= 350 && afterMoverScore >= 300;
-      if (sac && (keepsAdvantage || alreadyWinning) && lossCp < 180) {
-        return { tag: "brilliant", deltaText: mv.isCheck ? "Pengorbanan skak taktis" : "Pengorbanan akurat" };
+
+      const beforeMover = moverColor === "w" ? b : -b;
+      const afterMover = moverColor === "w" ? a : -a;
+      const lossCp = beforeMover - afterMover;
+      const isWinningMate = afterMover >= 9900;
+
+      if (!isWinningMate && lossCp >= 250) return { tag: "blunder", deltaText: `Loss ${(lossCp / 100).toFixed(2)} (SF19)` };
+      if (!isWinningMate && lossCp >= 100) return { tag: "mistake", deltaText: `Loss ${(lossCp / 100).toFixed(2)} (SF19)` };
+
+      const opp = moverColor === "w" ? "b" : "w";
+      const lostOwnMaterial = boardMaterialCp(beforeBoard, moverColor) - boardMaterialCp(afterBoard, moverColor);
+      const gainedOppMaterial = boardMaterialCp(beforeBoard, opp) - boardMaterialCp(afterBoard, opp);
+      const sacrificed = (lostOwnMaterial - gainedOppMaterial) >= 250;
+      const bestUci = beforeEv?.bestmove || "";
+      const playedUci = `${mv.fromSq}${mv.toSq}${mv.promotion || ""}`;
+      const matchedBest = bestUci && playedUci === bestUci;
+
+      if (sacrificed && matchedBest && (afterMover >= -50 || isWinningMate) && beforeMover < 700) {
+        return { tag: "brilliant", deltaText: "Pengorbanan terbaik menurut SF19" };
       }
-      if (plyIdx <= 6 && Math.abs(lossCp) < 40) return { tag: "book", deltaText: "Langkah buku" };
-      return { tag: "good", deltaText: lossCp <= -100 ? "Akurat / menguntungkan" : "Solid" };
+      if (plyIdx <= 6 && lossCp <= 20) return { tag: "book", deltaText: "Teori pembukaan" };
+      return { tag: "good", deltaText: matchedBest ? "Pilihan terbaik SF19" : (lossCp <= -80 ? "Meningkatkan eval SF19" : "Sesuai eval SF19") };
     }
-    function applyFallbackTags(gameObj) {
-      for (let i = 0; i < gameObj.moves.length; i++) {
-        const mv = gameObj.moves[i];
-        if (mv.isMate) { mv.tag = "mate"; continue; }
-        const beforeBoard = gameObj.states[i].board, afterBoard = gameObj.states[i + 1].board;
-        const loss = mv.color === "w" ? (materialBalance(beforeBoard, "wiki_std") - materialBalance(afterBoard, "wiki_std")) : (materialBalance(afterBoard, "wiki_std") - materialBalance(beforeBoard, "wiki_std"));
-        if (isSacrificeMove(beforeBoard, afterBoard, mv) && loss < 3.2) { mv.tag = "brilliant"; mv.note = `Pengorbanan taktis ${mv.san} (estimasi).`; }
-        else if (loss >= 3.2) { mv.tag = "blunder"; mv.note = `${mv.color === "w" ? "Putih" : "Hitam"} kehilangan materi besar (${mv.san}).`; }
-        else if (loss >= 1.0) { mv.tag = "mistake"; mv.note = `${mv.color === "w" ? "Putih" : "Hitam"} kehilangan materi (${mv.san}).`; }
-        else if (i < 6) { mv.tag = "book"; mv.note = `Langkah pembukaan ${mv.san}.`; }
-        else { mv.tag = "good"; mv.note = `${mv.color === "w" ? "Putih" : "Hitam"} memainkan ${mv.san}.`; }
-      }
-    }
+
     function buildGameFromPGN(pgn) {
       if (typeof Chess !== "function") return { header: {}, states: [{ board: START_BOARD, fen: START_FEN, eval: null }], moves: [], clocks: [{ w: "--:--", b: "--:--" }], error: "chess.js gagal dimuat." };
       const chess = new Chess();
       if (!pgn || !chess.load_pgn(pgn, { sloppy: true })) return { header: {}, states: [{ board: START_BOARD, fen: START_FEN, eval: null }], moves: [], clocks: [{ w: "--:--", b: "--:--" }] };
       const verboseMoves = chess.history({ verbose: true }), replay = new Chess();
       const states = [{ board: replay.board(), fen: replay.fen(), eval: null }], moves = [];
-      for (const mv of verboseMoves) {
-        const applied = replay.move(mv);
+      for (let i = 0; i < verboseMoves.length; i++) {
+        const applied = replay.move(verboseMoves[i]);
         states.push({ board: replay.board(), fen: replay.fen(), eval: null });
-        moves.push({ san: applied.san, color: applied.color, from: squareToRC(applied.from), to: squareToRC(applied.to), isMate: replay.in_checkmate(), isCheck: replay.in_check(), tag: "good", note: `${applied.color === "w" ? "Putih" : "Hitam"} memainkan ${applied.san}.` });
+        const isMate = replay.in_checkmate();
+        moves.push({
+          san: applied.san, color: applied.color,
+          fromSq: applied.from, toSq: applied.to, promotion: applied.promotion || "",
+          from: squareToRC(applied.from), to: squareToRC(applied.to),
+          isMate, isCheck: replay.in_check(),
+          tag: isMate ? "mate" : (i < 6 ? "book" : "good"),
+          note: `${applied.color === "w" ? "Putih" : "Hitam"} memainkan ${applied.san} (menunggu SF19).`
+        });
       }
-      const built = { header: chess.header(), states, moves, clocks: parseClocksFromPGN(pgn, moves.length) };
-      applyFallbackTags(built);
-      return built;
+      return { header: chess.header(), states, moves, clocks: parseClocksFromPGN(pgn, moves.length) };
     }
 
     let game = buildGameFromPGN(""), ply = 0, flipped = false, timer = null, fetchedGames = [], analyzing = false, analysisToken = 0;
     const boardEl = document.getElementById("board"), moveListEl = document.getElementById("moveList"), reviewNoteEl = document.getElementById("reviewNote");
     const statusBarEl = document.getElementById("statusBar"), metaLineEl = document.getElementById("metaLine"), evalSummaryEl = document.getElementById("evalSummary");
     const errorBoxEl = document.getElementById("errorBox"), sfStatusEl = document.getElementById("sfStatus"), ccStatusEl = document.getElementById("ccStatus");
-    const engineSelectEl = document.getElementById("engineSelect"), scaleSelectEl = document.getElementById("scaleSelect"), depthSelectEl = document.getElementById("depthSelect");
+    const engineSelectEl = document.getElementById("engineSelect"), depthSelectEl = document.getElementById("depthSelect");
     const ccUserEl = document.getElementById("ccUsername"), ccArchiveEl = document.getElementById("ccArchive"), ccGameEl = document.getElementById("ccGame");
 
     function renderPlayerBars() {
@@ -444,8 +413,7 @@
       const white = { name: h.White || "White", elo: h.WhiteElo ? `(${h.WhiteElo})` : "(-)", chip: "w" };
       const black = { name: h.Black || "Black", elo: h.BlackElo ? `(${h.BlackElo})` : "(-)", chip: "b" };
       const clk = game.clocks?.[ply] || { w: "--:--", b: "--:--" };
-      const top = flipped ? white : black;
-      const bottom = flipped ? black : white;
+      const top = flipped ? white : black, bottom = flipped ? black : white;
       const lastColor = ply > 0 ? game.moves[ply - 1].color : null;
 
       document.getElementById("topChip").className = `color-chip ${top.chip}`;
@@ -504,10 +472,9 @@
         }
         boardEl.appendChild(sq);
       }
-      const bal = materialBalance(board, scaleSelectEl.value);
-      statusBarEl.textContent = `Ply ${ply} / ${game.moves.length} · Eval SF19: ${formatEval(st.eval)} · Material Wiki: ${(bal > 0 ? "+" : "") + (Number.isInteger(bal) ? bal : bal.toFixed(2))}`;
-      updateEvalBar(st.eval, bal);
-      if (ply === 0) reviewNoteEl.textContent = st.eval ? `Posisi awal · Best SF19: ${st.eval.bestmove}` : "Posisi awal. Klik Analisis Full SF19 atau jalankan langkah.";
+      statusBarEl.textContent = `Ply ${ply} / ${game.moves.length} · Eval SF19: ${formatEval(st.eval)}`;
+      updateEvalBar(st.eval);
+      if (ply === 0) reviewNoteEl.textContent = st.eval ? `Posisi awal · Best SF19: ${st.eval.bestmove}` : "Posisi awal. Menunggu evaluasi Stockfish 19.";
       else {
         const m = game.moves[ply - 1], key = m.isMate ? "mate" : m.tag, icon = REVIEW_ICONS[key] || REVIEW_ICONS.good;
         reviewNoteEl.innerHTML = `<span class="badge badge-${key} me-1">${icon.title}</span>${m.note}`;
@@ -547,7 +514,7 @@
           if (token !== analysisToken) return;
           if (i > 0) {
             const mv = game.moves[i - 1];
-            const cls = classifyByEval(game.states[i - 1].eval, game.states[i].eval, mv.color, mv.isMate, i, game.states[i - 1].board, game.states[i].board, mv);
+            const cls = classifyByStockfish(game.states[i - 1].eval, game.states[i].eval, mv.color, mv.isMate, i, game.states[i - 1].board, game.states[i].board, mv);
             mv.tag = cls.tag; const best = game.states[i - 1].eval?.bestmove;
             mv.note = `${mv.color === "w" ? "Putih" : "Hitam"} memainkan ${mv.san}` + (mv.isMate ? " (Skakmat)." : ".") + (cls.deltaText ? ` ${cls.deltaText}.` : "") + (best && cls.tag !== "good" && cls.tag !== "book" && cls.tag !== "brilliant" ? ` Alternatif SF19: ${best}.` : "");
           }
@@ -555,7 +522,7 @@
           recomputeSummary(); renderMoves(); if (ply === i || ply === i - 1) renderBoard();
         }
         sfStatusEl.textContent = `Stockfish 19: selesai (depth ${depth}).`;
-      } catch (e) { sf19.dispose(); sfStatusEl.textContent = `Stockfish 19: ${e.message} (badge estimasi aktif)`; }
+      } catch (e) { sf19.dispose(); sfStatusEl.textContent = `Stockfish 19: ${e.message}`; }
       finally { if (token === analysisToken) analyzing = false; }
     }
 
@@ -601,7 +568,6 @@
     ccArchiveEl.onchange = async () => { if (ccArchiveEl.value) await loadGamesForArchive(ccArchiveEl.value); };
     ccGameEl.onchange = () => { const g = fetchedGames[Number(ccGameEl.value)]; if (g?.pgn) runAutoReview(g.pgn); };
     document.getElementById("btnAnalyzeGame").onclick = () => analyzeFullGame();
-    scaleSelectEl.onchange = () => renderBoard();
     document.getElementById("btnFlip").onclick = () => { flipped = !flipped; renderBoard(); };
     document.getElementById("btnFirst").onclick = () => { stopPlay(); goTo(0); };
     document.getElementById("btnPrev").onclick = () => { stopPlay(); goTo(ply - 1); };
