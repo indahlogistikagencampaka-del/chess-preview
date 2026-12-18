@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chess.com Auto Review · Stockfish 19 + Eval Bar</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <style>
+    :root { --light-sq: #ebecd0; --dark-sq: #779556; --last-move: rgba(246, 246, 105, 0.55); }
+    body { background: #12151a; color: #e6edf3; min-height: 100vh; }
+    .panel { background: #1b2028; border: 1px solid #2d3542; border-radius: 12px; }
+    .board-stage { width: min(100%, 556px); display: flex; gap: 10px; align-items: stretch; }
+    .eval-wrap { width: 28px; flex: 0 0 28px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .eval-bar { position: relative; width: 100%; flex: 1 1 auto; min-height: 320px; background: #1f242c; border: 2px solid #2d3542; border-radius: 6px; overflow: hidden; }
+    .eval-fill { position: absolute; left: 0; right: 0; height: 50%; transition: top 220ms ease, bottom 220ms ease, height 220ms ease; }
+    .eval-label { font-size: 0.72rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #cbd5e1; white-space: nowrap; }
+    .board {
+      flex: 1 1 auto; aspect-ratio: 1 / 1;
+      display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+      border: 3px solid #2d3542; border-radius: 8px; overflow: hidden; user-select: none;
+    }
+    .sq { display: flex; align-items: center; justify-content: center; position: relative; }
+    .sq.light { background: var(--light-sq); }
+    .sq.dark  { background: var(--dark-sq); }
+    .sq.last  { box-shadow: inset 0 0 0 999px var(--last-move); }
+    .piece-glyph { font-size: clamp(26px, 5.8vw, 48px); line-height: 1; pointer-events: none; }
+    .piece-w { color: #ffffff; -webkit-text-stroke: 1.4px #111317; paint-order: stroke fill; filter: drop-shadow(0 1px 1px rgba(0,0,0,.45)); }
+    .piece-b { color: #16191f; -webkit-text-stroke: 0.8px #e2e8f0; paint-order: stroke fill; }
+    .coord { position: absolute; font-size: 10px; font-weight: 700; opacity: 0.72; pointer-events: none; color: #1b1f24; }
+    .coord.rank { top: 3px; left: 4px; }
+    .coord.file { bottom: 2px; right: 4px; }
+    .move-list { max-height: 330px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; }
+    .move-btn { border: 0; background: transparent; color: #d0d7de; padding: 2px 6px; border-radius: 5px; text-align: left; }
+    .move-btn:hover { background: #2a3240; }
+    .move-btn.active { background: #2f81f7; color: #fff; font-weight: 600; }
+    .badge-blunder { background: #da3633; }
+    .badge-mistake { background: #d29922; color: #111; }
+    .badge-good    { background: #238636; }
+  </style>
+</head>
+<body class="py-4">
+  <div class="container">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div>
+        <h4 class="mb-0">Chess.com Auto Review <span class="badge text-bg-dark border border-secondary">Stockfish 19</span></h4>
+        <small class="text-secondary" id="metaLine">Masukkan username untuk memuat history game.</small>
+      </div>
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        <select id="depthSelect" class="form-select form-select-sm bg-dark text-light border-secondary" style="width:auto">
+          <option value="8">Depth 8 (Cepat)</option>
+          <option value="12" selected>Depth 12 (Seimbang)</option>
+          <option value="16">Depth 16 (Lebih dalam)</option>
+        </select>
+        <select id="scaleSelect" class="form-select form-select-sm bg-dark text-light border-secondary" style="width:auto">
+          <option value="wiki_std" selected>Wiki: Standard (1 / 3.5 / 3.5 / 5.25 / 10)</option>
+          <option value="wiki_berliner">Wiki: Berliner 1999 (1 / 3.2 / 3.33 / 5.1 / 8.8)</option>
+          <option value="wiki_kaufman">Wiki: Kaufman 2021 (Dinamis + Pair Bonus)</option>
+        </select>
+        <button class="btn btn-sm btn-outline-light" id="btnFlip">Flip Board</button>
+      </div>
+    </div>
+
+    <div class="panel p-3 mb-3">
+      <div class="row g-2 align-items-end">
+        <div class="col-md-3">
+          <label for="ccUsername" class="form-label small mb-1">Username Chess.com</label>
+          <input id="ccUsername" class="form-control form-control-sm bg-dark text-light border-secondary" value="Oreneko" />
+        </div>
+        <div class="col-md-1 d-grid">
+          <button class="btn btn-sm btn-info" id="btnFetch">Muat</button>
+        </div>
+        <div class="col-md-3">
+          <label for="ccArchive" class="form-label small mb-1">Bulan History</label>
+          <select id="ccArchive" class="form-select form-select-sm bg-dark text-light border-secondary" disabled>
+            <option value="">-- Pilih bulan --</option>
+          </select>
+        </div>
+        <div class="col-md-5">
+          <label for="ccGame" class="form-label small mb-1">History Game (Otomatis Review)</label>
+          <select id="ccGame" class="form-select form-select-sm bg-dark text-light border-secondary" disabled>
+            <option value="">-- Pilih game --</option>
+          </select>
+        </div>
+      </div>
+      <div class="d-flex flex-wrap justify-content-between gap-2 small mt-2">
+        <span class="text-secondary" id="ccStatus">Siap mengambil data dari Chess.com PubAPI.</span>
+        <span class="text-info" id="sfStatus">Stockfish 19: menunggu game...</span>
+      </div>
+      <div class="text-warning small mt-1" id="errorBox"></div>
+    </div>
+
+    <div class="row g-3">
+      <div class="col-lg-6 d-flex flex-column align-items-center">
+        <div class="board-stage">
+          <div class="eval-wrap" title="Evaluasi posisi (Putih vs Hitam)">
+            <span class="eval-label" id="evalTopLabel">B</span>
+            <div class="eval-bar"><div class="eval-fill" id="evalFill"></div></div>
+            <span class="eval-label" id="evalText">0.0</span>
+          </div>
+          <div class="board" id="board"></div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mt-3 justify-content-center">
+          <button class="btn btn-secondary btn-sm" id="btnFirst">|&lt;</button>
+          <button class="btn btn-secondary btn-sm" id="btnPrev">&lt; Prev</button>
+          <button class="btn btn-primary btn-sm" id="btnPlay">Play</button>
+          <button class="btn btn-secondary btn-sm" id="btnNext">Next &gt;</button>
+          <button class="btn btn-secondary btn-sm" id="btnLast">&gt;|</button>
+          <button class="btn btn-outline-success btn-sm" id="btnAnalyzeGame">Analisis Full SF19</button>
+        </div>
+        <div class="mt-2 small text-secondary" id="statusBar">Ply 0 / 0 · Eval SF19: -</div>
+      </div>
+
+      <div class="col-lg-6 d-flex flex-column gap-3">
+        <div class="panel p-3">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <strong>Daftar Langkah</strong>
+            <span class="small text-secondary" id="evalSummary">-</span>
+          </div>
+          <div class="move-list" id="moveList"></div>
+        </div>
+        <div class="panel p-3">
+          <strong>Catatan Review Langkah Ini</strong>
+          <div class="mt-2 small" id="reviewNote">Pilih game dari history untuk memulai review.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.min.js"></script>
+  <script>
+    const SF19_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/stockfish@19.0.2/src/stockfish-19-lite-single.js";
+    const GLYPHS = { K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙", k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟" };
+    const FILES = "abcdefgh";
+    const WIKI_SCALES = {
+      wiki_std: { p: 1, n: 3.5, b: 3.5, r: 5.25, q: 10, k: 0 },
+      wiki_berliner: { p: 1, n: 3.2, b: 3.33, r: 5.1, q: 8.8, k: 0 }
+    };
+    const START_BOARD = [
+      [{color:"b",type:"r"},{color:"b",type:"n"},{color:"b",type:"b"},{color:"b",type:"q"},{color:"b",type:"k"},{color:"b",type:"b"},{color:"b",type:"n"},{color:"b",type:"r"}],
+      Array.from({length:8},()=>({color:"b",type:"p"})),
+      Array(8).fill(null),Array(8).fill(null),Array(8).fill(null),Array(8).fill(null),
+      Array.from({length:8},()=>({color:"w",type:"p"})),
+      [{color:"w",type:"r"},{color:"w",type:"n"},{color:"w",type:"b"},{color:"w",type:"q"},{color:"w",type:"k"},{color:"w",type:"b"},{color:"w",type:"n"},{color:"w",type:"r"}]
+    ];
+    const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+    class Stockfish19Client {
+      constructor(url) { this.url = url; this.worker = null; this.ready = false; this.queue = Promise.resolve(); this.waiters = []; }
+      async init() {
+        if (this.ready) return true;
+        if (location.protocol === "file:") throw new Error("Worker diblokir di file:// (pakai localhost)");
+        const blob = new Blob([`importScripts(${JSON.stringify(this.url)});`], { type: "application/javascript" });
+        const blobUrl = URL.createObjectURL(blob);
+        this.worker = new Worker(blobUrl);
+        URL.revokeObjectURL(blobUrl);
+        this.worker.onmessage = (ev) => {
+          const line = typeof ev.data === "string" ? ev.data : (ev.data?.data || "");
+          for (const w of this.waiters) w(line);
+        };
+        await this.sendAndWait("uci", (l) => l.trim() === "uciok", 15000);
+        this.worker.postMessage("setoption name Hash value 32");
+        await this.sendAndWait("isready", (l) => l.trim() === "readyok", 10000);
+        this.ready = true;
+        return true;
+      }
+      sendAndWait(cmd, matchFn, timeoutMs = 15000) {
+        return new Promise((resolve, reject) => {
+          const lines = [];
+          const timer = setTimeout(() => { cleanup(); reject(new Error(`Timeout UCI: ${cmd}`)); }, timeoutMs);
+          const handler = (line) => { lines.push(line); if (matchFn(line)) { cleanup(); resolve(lines); } };
+          const cleanup = () => { clearTimeout(timer); const i = this.waiters.indexOf(handler); if (i >= 0) this.waiters.splice(i, 1); };
+          this.waiters.push(handler);
+          this.worker.postMessage(cmd);
+        });
+      }
+      evaluateFEN(fen, depth = 12) {
+        this.queue = this.queue.then(async () => {
+          if (!this.ready) await this.init();
+          this.worker.postMessage("stop");
+          this.worker.postMessage(`position fen ${fen}`);
+          const lines = await this.sendAndWait(`go depth ${depth}`, (l) => l.startsWith("bestmove "), 30000);
+          let scoreCp = null, mate = null, pv = "";
+          for (const line of lines) {
+            if (line.startsWith("info ") && line.includes(" score ")) {
+              const cpMatch = line.match(/\bscore cp (-?\d+)/);
+              const mateMatch = line.match(/\bscore mate (-?\d+)/);
+              const pvMatch = line.match(/\bpv (.+)$/);
+              if (cpMatch) { scoreCp = Number(cpMatch[1]); mate = null; }
+              if (mateMatch) { mate = Number(mateMatch[1]); scoreCp = null; }
+              if (pvMatch) pv = pvMatch[1].trim();
+            }
+          }
+          const bestMatch = lines.at(-1)?.match(/^bestmove\s+(\S+)/);
+          const turnWhite = fen.split(" ")[1] === "w";
+          return {
+            bestmove: bestMatch?.[1] || "",
+            cp: scoreCp !== null ? (turnWhite ? scoreCp : -scoreCp) : null,
+            mate: mate !== null ? (turnWhite ? mate : -mate) : null,
+            pv
+          };
+        });
+        return this.queue;
+      }
+    }
+
+    const sf19 = new Stockfish19Client(SF19_SCRIPT_URL);
+
+    function countSide(board, isWhite) {
+      const c = { p: 0, n: 0, b: 0, r: 0, q: 0 };
+      for (const row of board) for (const sq of row) {
+        if (!sq || (sq.color === "w") !== isWhite) continue;
+        if (sq.type in c) c[sq.type]++;
+      }
+      return c;
+    }
+    function kaufmanSideValue(cnt) {
+      let base = cnt.p * 0.9 + cnt.n * 3.2 + cnt.b * 3.3 + cnt.r * 4.8;
+      if (cnt.b >= 2) base += 0.4;
+      if (cnt.q >= 1) base += 9.4 + (cnt.q - 1) * 8.7;
+      if (cnt.q === 0 && cnt.r > 0) base += cnt.r * 0.4;
+      return base;
+    }
+    function materialBalance(board, scaleKey) {
+      if (scaleKey === "wiki_kaufman") return kaufmanSideValue(countSide(board, true)) - kaufmanSideValue(countSide(board, false));
+      const vals = WIKI_SCALES[scaleKey] || WIKI_SCALES.wiki_std;
+      let score = 0;
+      for (const row of board) for (const sq of row) if (sq) score += (sq.color === "w" ? 1 : -1) * (vals[sq.type] || 0);
+      return score;
+    }
+    function squareToRC(sq) { return [8 - Number(sq[1]), FILES.indexOf(sq[0])]; }
+
+    function formatEval(ev) {
+      if (!ev) return "-";
+      if (ev.mate !== null && ev.mate !== undefined) return `M${ev.mate > 0 ? "+" : ""}${ev.mate}`;
+      if (ev.cp !== null && ev.cp !== undefined) return `${ev.cp / 100 > 0 ? "+" : ""}${(ev.cp / 100).toFixed(2)}`;
+      return "-";
+    }
+
+    function updateEvalBar(ev, fallbackMat) {
+      const fill = document.getElementById("evalFill");
+      const text = document.getElementById("evalText");
+      const topLabel = document.getElementById("evalTopLabel");
+      let whiteShare = 0.5, label = "0.0";
+      if (ev && ev.mate !== null && ev.mate !== undefined) { whiteShare = ev.mate > 0 ? 1 : 0; label = `M${Math.abs(ev.mate)}`; }
+      else if (ev && ev.cp !== null && ev.cp !== undefined) { const p = ev.cp / 100; whiteShare = 0.5 + 0.5 * Math.tanh(p / 4.5); label = `${p > 0 ? "+" : ""}${p.toFixed(1)}`; }
+      else { whiteShare = 0.5 + 0.5 * Math.tanh(fallbackMat / 8); label = `${fallbackMat > 0 ? "+" : ""}${fallbackMat.toFixed(1)}*`; }
+      const pct = Math.max(4, Math.min(96, (flipped ? 1 - whiteShare : whiteShare) * 100));
+      fill.style.background = "#f8fafc";
+      fill.style.top = `${100 - pct}%`;
+      fill.style.bottom = "0";
+      fill.style.height = `${pct}%`;
+      topLabel.textContent = flipped ? "W" : "B";
+      text.textContent = label;
+    }
+
+    function classifyByEval(beforeEv, afterEv, moverColor, isMate) {
+      if (isMate) return { tag: "good", deltaText: "Skakmat" };
+      const toWhite = (ev) => !ev ? null : (ev.mate != null ? (ev.mate > 0 ? 10000 : -10000) : (ev.cp != null ? ev.cp : null));
+      const b = toWhite(beforeEv), a = toWhite(afterEv);
+      if (b === null || a === null) return { tag: "normal", deltaText: "" };
+      const lossCp = moverColor === "w" ? (b - a) : (a - b);
+      if (lossCp >= 250) return { tag: "blunder", deltaText: `Δ ${(lossCp / 100).toFixed(2)} pion` };
+      if (lossCp >= 100) return { tag: "mistake", deltaText: `Δ ${(lossCp / 100).toFixed(2)} pion` };
+      if (lossCp <= -100) return { tag: "good", deltaText: "Akurat / menguntungkan" };
+      return { tag: "normal", deltaText: "" };
+    }
+
+    function buildGameFromPGN(pgn) {
+      if (typeof Chess !== "function") {
+        return { header: {}, states: [{ board: START_BOARD, fen: START_FEN, eval: null }], moves: [], good: 0, mistakes: 0, blunders: 0, error: "chess.js gagal dimuat dari CDN." };
+      }
+      const chess = new Chess();
+      if (!pgn || !chess.load_pgn(pgn, { sloppy: true })) {
+        return { header: {}, states: [{ board: START_BOARD, fen: START_FEN, eval: null }], moves: [], good: 0, mistakes: 0, blunders: 0 };
+      }
+      const verboseMoves = chess.history({ verbose: true });
+      const replay = new Chess();
+      const states = [{ board: replay.board(), fen: replay.fen(), eval: null }];
+      const moves = [];
+      for (const mv of verboseMoves) {
+        const applied = replay.move(mv);
+        states.push({ board: replay.board(), fen: replay.fen(), eval: null });
+        moves.push({
+          san: applied.san, color: applied.color,
+          from: squareToRC(applied.from), to: squareToRC(applied.to),
+          isMate: replay.in_checkmate(), isCheck: replay.in_check(),
+          tag: "normal", note: `${applied.color === "w" ? "Putih" : "Hitam"} memainkan ${applied.san}.`
+        });
+      }
+      return { header: chess.header(), states, moves, good: 0, mistakes: 0, blunders: 0 };
+    }
+
+    let game = buildGameFromPGN(""), ply = 0, flipped = false, timer = null, fetchedGames = [], analyzing = false;
+    const boardEl = document.getElementById("board"), moveListEl = document.getElementById("moveList"), reviewNoteEl = document.getElementById("reviewNote");
+    const statusBarEl = document.getElementById("statusBar"), metaLineEl = document.getElementById("metaLine"), evalSummaryEl = document.getElementById("evalSummary");
+    const errorBoxEl = document.getElementById("errorBox"), sfStatusEl = document.getElementById("sfStatus"), ccStatusEl = document.getElementById("ccStatus");
+    const scaleSelectEl = document.getElementById("scaleSelect"), depthSelectEl = document.getElementById("depthSelect");
+    const ccUserEl = document.getElementById("ccUsername"), ccArchiveEl = document.getElementById("ccArchive"), ccGameEl = document.getElementById("ccGame");
+
+    function recomputeSummary() {
+      let good = 0, mistakes = 0, blunders = 0;
+      for (const m of game.moves) { if (m.tag === "good" || m.isMate) good++; else if (m.tag === "mistake") mistakes++; else if (m.tag === "blunder") blunders++; }
+      evalSummaryEl.textContent = `Good/Mate: ${good} · Mistake: ${mistakes} · Blunder: ${blunders}`;
+    }
+
+    function renderBoard() {
+      const st = game.states[ply] || game.states[0];
+      const board = st.board;
+      const last = ply > 0 ? game.moves[ply - 1] : null;
+      boardEl.innerHTML = "";
+      for (let vr = 0; vr < 8; vr++) for (let vc = 0; vc < 8; vc++) {
+        const r = flipped ? 7 - vr : vr, c = flipped ? 7 - vc : vc;
+        const sq = document.createElement("div");
+        sq.className = `sq ${(r + c) % 2 === 0 ? "light" : "dark"}`;
+        if (last && ((last.from[0] === r && last.from[1] === c) || (last.to[0] === r && last.to[1] === c))) sq.classList.add("last");
+        if (vc === 0) sq.insertAdjacentHTML("beforeend", `<span class="coord rank">${8 - r}</span>`);
+        if (vr === 7) sq.insertAdjacentHTML("beforeend", `<span class="coord file">${FILES[c]}</span>`);
+        const piece = board[r][c];
+        if (piece) {
+          const key = piece.color === "w" ? piece.type.toUpperCase() : piece.type.toLowerCase();
+          sq.insertAdjacentHTML("beforeend", `<span class="piece-glyph ${piece.color === "w" ? "piece-w" : "piece-b"}">${GLYPHS[key]}</span>`);
+        }
+        boardEl.appendChild(sq);
+      }
+      const bal = materialBalance(board, scaleSelectEl.value);
+      statusBarEl.textContent = `Ply ${ply} / ${game.moves.length} · Eval SF19: ${formatEval(st.eval)} · Material Wiki: ${(bal > 0 ? "+" : "") + (Number.isInteger(bal) ? bal : bal.toFixed(2))}`;
+      updateEvalBar(st.eval, bal);
+      if (ply === 0) reviewNoteEl.textContent = st.eval ? `Posisi awal · Best SF19: ${st.eval.bestmove}` : "Posisi awal. Klik Analisis Full SF19 atau jalankan langkah.";
+      else {
+        const m = game.moves[ply - 1];
+        const cls = m.tag === "blunder" ? "badge-blunder" : m.tag === "mistake" ? "badge-mistake" : m.tag === "good" ? "badge-good" : "bg-secondary";
+        reviewNoteEl.innerHTML = `<span class="badge ${cls} me-1">${m.tag}</span>${m.note}`;
+      }
+      document.querySelectorAll(".move-btn").forEach(btn => btn.classList.toggle("active", Number(btn.dataset.ply) === ply));
+    }
+
+    function renderMoves() {
+      moveListEl.innerHTML = "";
+      for (let i = 0; i < game.moves.length; i += 2) {
+        const row = document.createElement("div");
+        row.className = "d-flex align-items-center gap-2 py-1 border-bottom border-secondary-subtle";
+        row.insertAdjacentHTML("beforeend", `<span class="text-secondary" style="width:34px">${i / 2 + 1}.</span>`);
+        const wBtn = document.createElement("button"); wBtn.className = "move-btn flex-fill"; wBtn.dataset.ply = i + 1; wBtn.textContent = game.moves[i].san; wBtn.onclick = () => goTo(i + 1); row.appendChild(wBtn);
+        if (game.moves[i + 1]) { const bBtn = document.createElement("button"); bBtn.className = "move-btn flex-fill"; bBtn.dataset.ply = i + 2; bBtn.textContent = game.moves[i + 1].san; bBtn.onclick = () => goTo(i + 2); row.appendChild(bBtn); }
+        moveListEl.appendChild(row);
+      }
+    }
+
+    async function analyzeFullGame() {
+      if (analyzing || !game.moves.length) return;
+      analyzing = true;
+      const depth = Number(depthSelectEl.value) || 12;
+      try {
+        sfStatusEl.textContent = `Stockfish 19: menganalisis 0/${game.states.length - 1} (depth ${depth})...`;
+        for (let i = 0; i < game.states.length; i++) {
+          if (!game.states[i].eval) game.states[i].eval = await sf19.evaluateFEN(game.states[i].fen, depth);
+          if (i > 0) {
+            const mv = game.moves[i - 1];
+            const cls = classifyByEval(game.states[i - 1].eval, game.states[i].eval, mv.color, mv.isMate);
+            mv.tag = cls.tag;
+            const best = game.states[i - 1].eval?.bestmove;
+            mv.note = `${mv.color === "w" ? "Putih" : "Hitam"} memainkan ${mv.san}` + (mv.isMate ? " (Skakmat)." : ".") + (cls.deltaText ? ` ${cls.deltaText}.` : "") + (best && cls.tag !== "good" ? ` Alternatif SF19: ${best}.` : "");
+          }
+          sfStatusEl.textContent = `Stockfish 19: menganalisis ${i + 1}/${game.states.length} (depth ${depth})...`;
+          recomputeSummary();
+          if (ply === i || ply === i - 1) renderBoard();
+        }
+        sfStatusEl.textContent = `Stockfish 19: selesai (depth ${depth}).`;
+      } catch (e) { sfStatusEl.textContent = `Stockfish 19: ${e.message}`; }
+      finally { analyzing = false; }
+    }
+
+    function goTo(t) { ply = Math.max(0, Math.min(game.moves.length, t)); renderBoard(); }
+    function stopPlay() { if (timer) { clearInterval(timer); timer = null; } document.getElementById("btnPlay").textContent = "Play"; }
+
+    function runAutoReview(pgn) {
+      stopPlay(); errorBoxEl.textContent = "";
+      game = buildGameFromPGN(pgn); ply = 0;
+      if (game.error) errorBoxEl.textContent = game.error;
+      const h = game.header;
+      metaLineEl.textContent = `${h.White || "White"} (${h.WhiteElo || "?"}) vs ${h.Black || "Black"} (${h.BlackElo || "?"}) · Hasil: ${h.Result || "*"} · ECO: ${h.ECO || "-"}`;
+      recomputeSummary(); renderMoves(); renderBoard(); analyzeFullGame();
+    }
+
+    async function loadGamesForArchive(url) {
+      ccStatusEl.textContent = "Mengambil history game..."; ccGameEl.disabled = true;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      fetchedGames = (data.games || []).filter(g => g.pgn).slice().reverse();
+      ccGameEl.innerHTML = fetchedGames.length
+        ? fetchedGames.map((g, idx) => `<option value="${idx}">${new Date(g.end_time * 1000).toISOString().slice(0, 10)} · ${g.white.username} (${g.white.rating}) vs ${g.black.username} (${g.black.rating}) [${g.time_class}]</option>`).join("")
+        : `<option value="">Tidak ada game PGN di bulan ini</option>`;
+      ccGameEl.disabled = fetchedGames.length === 0;
+      if (fetchedGames.length) { ccGameEl.value = "0"; ccStatusEl.textContent = `${fetchedGames.length} game dimuat. Game terbaru otomatis di-review.`; runAutoReview(fetchedGames[0].pgn); }
+    }
+
+    document.getElementById("btnFetch").onclick = async () => {
+      const u = ccUserEl.value.trim().toLowerCase(); if (!u) return;
+      errorBoxEl.textContent = ""; ccStatusEl.textContent = `Mencari arsip ${u}...`; ccArchiveEl.disabled = true; ccGameEl.disabled = true;
+      try {
+        const res = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(u)}/games/archives`);
+        if (!res.ok) throw new Error(`HTTP ${res.status} — username tidak ditemukan`);
+        const data = await res.json();
+        const archives = (data.archives || []).slice().reverse();
+        if (!archives.length) throw new Error("Tidak ada arsip game.");
+        ccArchiveEl.innerHTML = archives.map(url => `<option value="${url}">${url.split("/").slice(-2).join("/")}</option>`).join("");
+        ccArchiveEl.disabled = false;
+        await loadGamesForArchive(archives[0]);
+      } catch (e) { ccStatusEl.textContent = `Gagal: ${e.message}`; }
+    };
+
+    ccArchiveEl.onchange = async () => { if (ccArchiveEl.value) await loadGamesForArchive(ccArchiveEl.value); };
+    ccGameEl.onchange = () => { const g = fetchedGames[Number(ccGameEl.value)]; if (g?.pgn) runAutoReview(g.pgn); };
+    document.getElementById("btnAnalyzeGame").onclick = () => analyzeFullGame();
+    scaleSelectEl.onchange = () => renderBoard();
+    document.getElementById("btnFlip").onclick = () => { flipped = !flipped; renderBoard(); };
+    document.getElementById("btnFirst").onclick = () => { stopPlay(); goTo(0); };
+    document.getElementById("btnPrev").onclick = () => { stopPlay(); goTo(ply - 1); };
+    document.getElementById("btnNext").onclick = () => { stopPlay(); goTo(ply + 1); };
+    document.getElementById("btnLast").onclick = () => { stopPlay(); goTo(game.moves.length); };
+    document.getElementById("btnPlay").onclick = () => {
+      if (timer) return stopPlay();
+      document.getElementById("btnPlay").textContent = "Pause";
+      timer = setInterval(() => { if (ply >= game.moves.length) return stopPlay(); goTo(ply + 1); }, 700);
+    };
+
+    renderBoard();
+    document.getElementById("btnFetch").click();
+  </script>
+</body>
+</html>
