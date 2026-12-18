@@ -152,7 +152,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.min.js"></script>
   <script>
-    const SF19_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/stockfish@19.0.2/src/stockfish-19-lite-single.js";
+    const SF19_WORKER_URL = "src/engine/stockfish-19-lite-single.js";
     const PIECE_IMAGES = {
       K: "src/images/Chess_klt60.png",
       Q: "src/images/Chess_qlt60.png",
@@ -209,34 +209,80 @@
     const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
     class Stockfish19Client {
-      constructor(url) { this.url = url; this.worker = null; this.ready = false; this.queue = Promise.resolve(); this.waiters = []; }
+      constructor(url) {
+        this.url = url;
+        this.worker = null;
+        this.ready = false;
+        this.queue = Promise.resolve();
+        this.waiters = [];
+      }
+
       async init() {
-        if (this.ready) return true;
-        if (location.protocol === "file:") throw new Error("Worker diblokir di file://");
-        const blob = new Blob([`importScripts(${JSON.stringify(this.url)});`], { type: "application/javascript" });
-        const blobUrl = URL.createObjectURL(blob);
-        this.worker = new Worker(blobUrl);
-        URL.revokeObjectURL(blobUrl);
+        if (this.ready && this.worker) return true;
+        if (location.protocol === "file:") {
+          throw new Error("Worker diblokir di file:// (jalankan lewat GitHub Pages atau localhost)");
+        }
+        this.dispose();
+        this.worker = new Worker(this.url);
+        this.worker.onerror = (err) => {
+          const msg = err?.message || "Gagal memuat worker Stockfish 19.";
+          for (const w of [...this.waiters]) w(`__SF_ERROR__ ${msg}`);
+        };
         this.worker.onmessage = (ev) => {
           const line = typeof ev.data === "string" ? ev.data : (ev.data?.data || "");
-          for (const w of this.waiters) w(line);
+          if (!line) return;
+          for (const w of [...this.waiters]) w(line);
         };
         await this.sendAndWait("uci", (l) => l.trim() === "uciok", 25000);
         this.worker.postMessage("setoption name Hash value 32");
+        this.worker.postMessage("setoption name Threads value 1");
         await this.sendAndWait("isready", (l) => l.trim() === "readyok", 15000);
         this.ready = true;
         return true;
       }
+
+      dispose() {
+        if (this.worker) {
+          this.worker.terminate();
+          this.worker = null;
+        }
+        this.ready = false;
+        this.waiters = [];
+      }
+
       sendAndWait(cmd, matchFn, timeoutMs = 25000) {
         return new Promise((resolve, reject) => {
+          if (!this.worker) {
+            reject(new Error("Worker Stockfish 19 belum aktif."));
+            return;
+          }
           const lines = [];
-          const timer = setTimeout(() => { cleanup(); reject(new Error(`Timeout UCI: ${cmd}`)); }, timeoutMs);
-          const handler = (line) => { lines.push(line); if (matchFn(line)) { cleanup(); resolve(lines); } };
-          const cleanup = () => { clearTimeout(timer); const i = this.waiters.indexOf(handler); if (i >= 0) this.waiters.splice(i, 1); };
+          const timer = setTimeout(() => {
+            cleanup();
+            reject(new Error(`Timeout UCI: ${cmd}`));
+          }, timeoutMs);
+          const handler = (line) => {
+            if (line.startsWith("__SF_ERROR__ ")) {
+              cleanup();
+              reject(new Error(line.replace("__SF_ERROR__ ", "")));
+              return;
+            }
+            lines.push(line);
+            if (matchFn(line)) {
+              cleanup();
+              resolve(lines);
+            }
+          };
+          const cleanup = () => {
+            clearTimeout(timer);
+            const idx = this.waiters.indexOf(handler);
+            if (idx >= 0) this.waiters.splice(idx, 1);
+          };
           this.waiters.push(handler);
           this.worker.postMessage(cmd);
         });
       }
+
       evaluateFEN(fen, depth = 12) {
         this.queue = this.queue.then(async () => {
           if (!this.ready) await this.init();
@@ -267,7 +313,7 @@
       }
     }
 
-    const sf19 = new Stockfish19Client(SF19_SCRIPT_URL);
+    const sf19 = new Stockfish19Client(SF19_WORKER_URL);
 
     function countSide(board, isWhite) {
       const c = { p: 0, n: 0, b: 0, r: 0, q: 0 };
@@ -333,7 +379,6 @@
       const b = toWhite(beforeEv), a = toWhite(afterEv);
       const afterMoverScore = a === null ? null : (moverColor === "w" ? a : -a);
       const sac = isSacrificeMove(beforeBoard, afterBoard, mv);
-
       if (b === null || a === null) {
         if (sac) return { tag: "brilliant", deltaText: "Pengorbanan materi (estimasi)" };
         if (plyIdx <= 6) return { tag: "book", deltaText: "Pembukaan / teori" };
@@ -391,7 +436,7 @@
       return built;
     }
 
-    let game = buildGameFromPGN(""), ply = 0, flipped = false, timer = null, fetchedGames = [], analyzing = false;
+    let game = buildGameFromPGN(""), ply = 0, flipped = false, timer = null, fetchedGames = [], analyzing = false, analysisToken = 0;
     const boardEl = document.getElementById("board"), moveListEl = document.getElementById("moveList"), reviewNoteEl = document.getElementById("reviewNote");
     const statusBarEl = document.getElementById("statusBar"), metaLineEl = document.getElementById("metaLine"), evalSummaryEl = document.getElementById("evalSummary");
     const errorBoxEl = document.getElementById("errorBox"), sfStatusEl = document.getElementById("sfStatus"), ccStatusEl = document.getElementById("ccStatus");
@@ -494,11 +539,15 @@
     async function analyzeFullGame() {
       if (analyzing || !game.moves.length) return;
       analyzing = true;
+      const token = ++analysisToken;
       const depth = Number(depthSelectEl.value) || 12;
       try {
-        sfStatusEl.textContent = `Stockfish 19: menganalisis 0/${game.states.length - 1} (depth ${depth})...`;
+        sfStatusEl.textContent = "Stockfish 19: menyiapkan worker...";
+        await sf19.init();
         for (let i = 0; i < game.states.length; i++) {
+          if (token !== analysisToken) return;
           if (!game.states[i].eval) game.states[i].eval = await sf19.evaluateFEN(game.states[i].fen, depth);
+          if (token !== analysisToken) return;
           if (i > 0) {
             const mv = game.moves[i - 1];
             const cls = classifyByEval(game.states[i - 1].eval, game.states[i].eval, mv.color, mv.isMate, i, game.states[i - 1].board, game.states[i].board, mv);
@@ -512,16 +561,25 @@
           if (ply === i || ply === i - 1) renderBoard();
         }
         sfStatusEl.textContent = `Stockfish 19: selesai (depth ${depth}).`;
-      } catch (e) { sfStatusEl.textContent = `Stockfish 19: ${e.message} (badge estimasi aktif)`; }
-      finally { analyzing = false; }
+      } catch (e) {
+        sf19.dispose();
+        sfStatusEl.textContent = `Stockfish 19: ${e.message} (badge estimasi aktif)`;
+      } finally {
+        if (token === analysisToken) analyzing = false;
+      }
     }
 
     function goTo(t) { ply = Math.max(0, Math.min(game.moves.length, t)); renderBoard(); }
     function stopPlay() { if (timer) { clearInterval(timer); timer = null; } document.getElementById("btnPlay").textContent = "Play"; }
 
     function runAutoReview(pgn) {
-      stopPlay(); errorBoxEl.textContent = "";
-      game = buildGameFromPGN(pgn); ply = game.moves.length;
+      stopPlay();
+      analysisToken++;
+      analyzing = false;
+      sf19.worker?.postMessage("stop");
+      errorBoxEl.textContent = "";
+      game = buildGameFromPGN(pgn);
+      ply = game.moves.length;
       if (game.error) errorBoxEl.textContent = game.error;
       const h = game.header;
       metaLineEl.textContent = `${h.White || "White"} (${h.WhiteElo || "?"}) vs ${h.Black || "Black"} (${h.BlackElo || "?"}) · Hasil: ${h.Result || "*"} · ECO: ${h.ECO || "-"}`;
