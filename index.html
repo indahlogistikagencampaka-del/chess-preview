@@ -147,6 +147,21 @@
           </select>
         </div>
       </div>
+
+      <div class="row g-2 mt-2 align-items-end">
+        <div class="col-md-9">
+          <label for="customGameInput" class="form-label small mb-1">Custom Game (Tempel PGN atau FEN)</label>
+          <input id="customGameInput" class="form-control form-control-sm bg-dark text-light border-secondary"
+                 placeholder="Contoh PGN: 1. e4 e5 2. Nf3 Nc6 ... atau FEN: rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1" />
+        </div>
+        <div class="col-md-1 d-grid">
+          <button class="btn btn-sm btn-warning" id="btnLoadCustom">Custom</button>
+        </div>
+        <div class="col-md-2 d-grid">
+          <button class="btn btn-sm btn-outline-light" id="btnStartPos">Posisi Awal</button>
+        </div>
+      </div>
+
       <div class="d-flex flex-wrap justify-content-between gap-2 small mt-2">
         <span class="text-secondary" id="ccStatus">Siap mengambil data dari Chess.com PubAPI.</span>
         <span class="text-info" id="sfStatus">Stockfish 19: menunggu game...</span>
@@ -210,7 +225,7 @@
         </div>
         <div class="panel p-3">
           <strong>Catatan Review Langkah Ini</strong>
-          <div class="mt-2 small" id="reviewNote">Pilih game dari history atau pindahkan bidak langsung di papan.</div>
+          <div class="mt-2 small" id="reviewNote">Pilih game dari history, muat PGN/FEN kustom, atau pindahkan bidak langsung di papan.</div>
         </div>
       </div>
     </div>
@@ -383,6 +398,32 @@
       }
       return { header: chess.header(), states, moves, clocks: parseClocksFromPGN(pgn, moves.length) };
     }
+    function buildGameFromCustomInput(raw) {
+      const text = (raw || "").trim();
+      if (!text) return buildGameFromPGN("");
+      if (!text.includes("\n") && !/\b1\.\s/.test(text) && text.split(/\s+/).length >= 4 && text.includes("/")) {
+        if (typeof Chess !== "function") return buildGameFromPGN("");
+        const chess = new Chess();
+        if (!chess.load(text)) {
+          return {
+            header: { White: "Custom White", Black: "Custom Black", Result: "*" },
+            states: [{ board: START_BOARD, fen: START_FEN, eval: null }],
+            moves: [],
+            clocks: [{ w: "--:--", b: "--:--" }],
+            error: "FEN tidak valid."
+          };
+        }
+        return {
+          header: { White: "Custom White", Black: "Custom Black", Result: "*" },
+          states: [{ board: chess.board(), fen: chess.fen(), eval: null }],
+          moves: [],
+          clocks: [{ w: "--:--", b: "--:--" }]
+        };
+      }
+      const built = buildGameFromPGN(text);
+      if (!built.moves.length && text.length > 0) built.error = "Format PGN/FEN tidak dikenali.";
+      return built;
+    }
 
     let game = buildGameFromPGN(""), ply = 0, flipped = false, timer = null, fetchedGames = [], analyzing = false, analysisToken = 0;
     let selectedSq = null, legalTargets = new Map(), dragState = null, dragGhost = null;
@@ -390,7 +431,7 @@
     const statusBarEl = document.getElementById("statusBar"), metaLineEl = document.getElementById("metaLine"), evalSummaryEl = document.getElementById("evalSummary");
     const errorBoxEl = document.getElementById("errorBox"), sfStatusEl = document.getElementById("sfStatus"), ccStatusEl = document.getElementById("ccStatus");
     const engineSelectEl = document.getElementById("engineSelect"), depthSelectEl = document.getElementById("depthSelect"), toggleArrowEl = document.getElementById("toggleArrow");
-    const ccUserEl = document.getElementById("ccUsername"), ccArchiveEl = document.getElementById("ccArchive"), ccGameEl = document.getElementById("ccGame");
+    const ccUserEl = document.getElementById("ccUsername"), ccArchiveEl = document.getElementById("ccArchive"), ccGameEl = document.getElementById("ccGame"), customGameInputEl = document.getElementById("customGameInput");
 
     function renderArrows(st) {
       arrowLayerEl.innerHTML = "";
@@ -404,7 +445,6 @@
       const x1 = vc1 * 100 + 50, y1 = vr1 * 100 + 50, x2 = vc2 * 100 + 50, y2 = vr2 * 100 + 50;
       const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
       const shorten = 26, sx2 = x2 - (dx / len) * shorten, sy2 = y2 - (dy / len) * shorten;
-
       arrowLayerEl.innerHTML = `
         <defs>
           <marker id="sfArrowHead" markerWidth="4.2" markerHeight="4.2" refX="2.8" refY="2.1" orient="auto">
@@ -455,16 +495,10 @@
       const chess = new Chess(st.fen);
       const applied = chess.move({ from: fromSq, to: toSq, promotion });
       if (!applied) return;
-
-      stopPlay();
-      analysisToken++;
-      analyzing = false;
-      sf19.worker?.postMessage("stop");
-
+      stopPlay(); analysisToken++; analyzing = false; sf19.worker?.postMessage("stop");
       game.states = game.states.slice(0, ply + 1);
       game.moves = game.moves.slice(0, ply);
       game.clocks = (game.clocks || [{ w: "--:--", b: "--:--" }]).slice(0, ply + 1);
-
       const isMate = chess.in_checkmate();
       game.states.push({ board: chess.board(), fen: chess.fen(), eval: null });
       game.moves.push({
@@ -474,9 +508,7 @@
       });
       const prevClk = game.clocks[ply] || { w: "--:--", b: "--:--" };
       game.clocks.push({ w: prevClk.w, b: prevClk.b });
-      ply = game.moves.length;
-      selectedSq = null;
-      legalTargets.clear();
+      ply = game.moves.length; selectedSq = null; legalTargets.clear();
       recomputeSummary(); renderMoves(); renderBoard(); analyzeFullGame();
     }
 
@@ -495,7 +527,6 @@
         if (legalMv) sq.classList.add(legalMv.captured ? "legal-capture" : "legal");
         if (vc === 0) sq.insertAdjacentHTML("beforeend", `<span class="coord rank">${8 - r}</span>`);
         if (vr === 7) sq.insertAdjacentHTML("beforeend", `<span class="coord file">${FILES[c]}</span>`);
-
         const piece = board[r][c];
         if (piece) {
           const key = piece.color === "w" ? piece.type.toUpperCase() : piece.type.toLowerCase();
@@ -511,7 +542,6 @@
           badge.className = `review-badge ${badgeKey}`; badge.title = icon.title; badge.innerHTML = icon.svg;
           sq.appendChild(badge);
         }
-
         sq.onpointerdown = (e) => {
           if (e.button !== 0) return;
           if (selectedSq && legalTargets.has(sqName)) {
@@ -522,14 +552,12 @@
           if (!piece) { selectedSq = null; legalTargets.clear(); renderBoard(); return; }
           const turn = st.fen.split(" ")[1];
           if (piece.color !== turn) return;
-          selectedSq = sqName;
-          legalTargets = computeLegalTargets(st.fen, sqName);
+          selectedSq = sqName; legalTargets = computeLegalTargets(st.fen, sqName);
           dragState = { fromSq: sqName, pieceKey: piece.color === "w" ? piece.type.toUpperCase() : piece.type.toLowerCase(), startX: e.clientX, startY: e.clientY, moved: false };
           renderBoard();
         };
         boardEl.appendChild(sq);
       }
-
       renderArrows(st);
       statusBarEl.textContent = `Ply ${ply} / ${game.moves.length} · Eval SF19: ${formatEval(st.eval)}${st.eval?.bestmove ? ` · Best: ${st.eval.bestmove}` : ""}`;
       updateEvalBar(st.eval);
@@ -542,29 +570,22 @@
       if (!dragState) return;
       if (!dragState.moved && Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) > 6) {
         dragState.moved = true;
-        dragGhost = document.createElement("img");
-        dragGhost.className = "drag-ghost";
-        dragGhost.src = PIECE_IMAGES[dragState.pieceKey];
-        document.body.appendChild(dragGhost);
-        renderBoard();
+        dragGhost = document.createElement("img"); dragGhost.className = "drag-ghost"; dragGhost.src = PIECE_IMAGES[dragState.pieceKey];
+        document.body.appendChild(dragGhost); renderBoard();
       }
       if (dragGhost) { dragGhost.style.left = `${e.clientX}px`; dragGhost.style.top = `${e.clientY}px`; }
     });
 
     window.addEventListener("pointerup", (e) => {
       if (!dragState) return;
-      const d = dragState;
-      dragState = null;
+      const d = dragState; dragState = null;
       if (dragGhost) { dragGhost.remove(); dragGhost = null; }
       if (!d.moved) return;
-      const targetEl = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".sq");
-      const targetSq = targetEl?.dataset?.sq;
+      const targetSq = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".sq")?.dataset?.sq;
       if (targetSq && targetSq !== d.fromSq && legalTargets.has(targetSq)) {
         const mv = legalTargets.get(targetSq);
         commitCustomMove(d.fromSq, targetSq, mv.promotion || "q");
-      } else {
-        renderBoard();
-      }
+      } else renderBoard();
     });
 
     function createMoveButton(mv, targetPly) {
@@ -587,7 +608,7 @@
       }
     }
     async function analyzeFullGame() {
-      if (analyzing || !game.moves.length) return;
+      if (analyzing || !game.states.length) return;
       analyzing = true; const token = ++analysisToken; const depth = Number(depthSelectEl.value) || 12;
       try {
         sfStatusEl.textContent = "Stockfish 19: menyiapkan worker..."; await sf19.init();
@@ -643,7 +664,21 @@
         ccArchiveEl.disabled = false; await loadGamesForArchive(archives[0]);
       } catch (e) { ccStatusEl.textContent = `Gagal: ${e.message}`; }
     };
-    engineSelectEl.onchange = () => { analysisToken++; analyzing = false; sf19.dispose(); sf19.url = engineSelectEl.value; for (const st of game.states) st.eval = null; sfStatusEl.textContent = `Stockfish: ganti ke ${engineSelectEl.options[engineSelectEl.selectedIndex].text}...`; renderBoard(); if (game.moves.length) analyzeFullGame(); };
+    document.getElementById("btnLoadCustom").onclick = () => {
+      stopPlay(); analysisToken++; analyzing = false; sf19.worker?.postMessage("stop"); errorBoxEl.textContent = "";
+      selectedSq = null; legalTargets.clear();
+      game = buildGameFromCustomInput(customGameInputEl.value); ply = game.moves.length;
+      if (game.error) errorBoxEl.textContent = game.error;
+      const h = game.header || {};
+      metaLineEl.textContent = `${h.White || "Custom White"} (${h.WhiteElo || "?"}) vs ${h.Black || "Custom Black"} (${h.BlackElo || "?"}) · Hasil: ${h.Result || "*"} · Custom`;
+      ccStatusEl.textContent = "Memuat game/posisi kustom.";
+      recomputeSummary(); renderMoves(); renderBoard(); analyzeFullGame();
+    };
+    document.getElementById("btnStartPos").onclick = () => {
+      customGameInputEl.value = START_FEN;
+      document.getElementById("btnLoadCustom").click();
+    };
+    engineSelectEl.onchange = () => { analysisToken++; analyzing = false; sf19.dispose(); sf19.url = engineSelectEl.value; for (const st of game.states) st.eval = null; sfStatusEl.textContent = `Stockfish: ganti ke ${engineSelectEl.options[engineSelectEl.selectedIndex].text}...`; renderBoard(); if (game.states.length) analyzeFullGame(); };
     toggleArrowEl.onchange = () => renderBoard();
     ccArchiveEl.onchange = async () => { if (ccArchiveEl.value) await loadGamesForArchive(ccArchiveEl.value); };
     ccGameEl.onchange = () => { const g = fetchedGames[Number(ccGameEl.value)]; if (g?.pgn) runAutoReview(g.pgn); };
