@@ -153,19 +153,19 @@
   <script src="https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.min.js"></script>
   <script>
     const SF19_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/stockfish@19.0.2/src/stockfish-19-lite-single.js";
-    const COMMONS_SVG = {
-      K: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_klt45.svg",
-      Q: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_qlt45.svg",
-      R: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_rlt45.svg",
-      B: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_blt45.svg",
-      N: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_nlt45.svg",
-      P: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_plt45.svg",
-      k: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_kdt45.svg",
-      q: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_qdt45.svg",
-      r: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_rdt45.svg",
-      b: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_bdt45.svg",
-      n: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_ndt45.svg",
-      p: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_pdt45.svg"
+    const PIECE_IMAGES = {
+      K: "src/images/Chess_klt60.png",
+      Q: "src/images/Chess_qlt60.png",
+      R: "src/images/Chess_rlt60.png",
+      B: "src/images/Chess_blt60.png",
+      N: "src/images/Chess_nlt60.png",
+      P: "src/images/Chess_plt60.png",
+      k: "src/images/Chess_kdt60.png",
+      q: "src/images/Chess_qdt60.png",
+      r: "src/images/Chess_rdt60.png",
+      b: "src/images/Chess_bdt60.png",
+      n: "src/images/Chess_ndt60.png",
+      p: "src/images/Chess_pdt60.png"
     };
     const GLYPHS = { K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙", k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟" };
     const REVIEW_ICONS = {
@@ -428,9 +428,8 @@
           const key = piece.color === "w" ? piece.type.toUpperCase() : piece.type.toLowerCase();
           const img = document.createElement("img");
           img.className = "piece-img";
-          img.src = COMMONS_SVG[key];
+          img.src = PIECE_IMAGES[key];
           img.alt = key;
-          img.referrerPolicy = "no-referrer";
           img.onerror = () => {
             img.replaceWith(Object.assign(document.createElement("span"), {
               className: `piece-fallback ${piece.color === "w" ? "piece-w" : "piece-b"}`,
