@@ -30,6 +30,22 @@
     .coord { position: absolute; font-size: 10px; font-weight: 700; opacity: 0.72; pointer-events: none; color: #1b1f24; }
     .coord.rank { top: 3px; left: 4px; }
     .coord.file { bottom: 2px; right: 4px; }
+    .move-badge {
+      position: absolute; top: 2px; right: 2px; width: 19px; height: 19px; border-radius: 999px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 800; line-height: 1; color: #fff;
+      border: 1.5px solid #12151a; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+      z-index: 3; pointer-events: none;
+    }
+    .move-badge.good    { background: #238636; }
+    .move-badge.mistake { background: #d29922; color: #111; }
+    .move-badge.blunder { background: #da3633; }
+    .move-badge.mate    { background: #2f81f7; }
+    .move-dot { display: inline-block; width: 7px; height: 7px; border-radius: 999px; margin-left: 5px; vertical-align: middle; }
+    .move-dot.good    { background: #238636; }
+    .move-dot.mistake { background: #d29922; }
+    .move-dot.blunder { background: #da3633; }
+    .move-dot.mate    { background: #2f81f7; }
     .move-list { max-height: 330px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; }
     .move-btn { border: 0; background: transparent; color: #d0d7de; padding: 2px 6px; border-radius: 5px; text-align: left; }
     .move-btn:hover { background: #2a3240; }
@@ -145,6 +161,12 @@
       p: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_pdt45.svg"
     };
     const GLYPHS = { K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙", k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟" };
+    const BADGE_META = {
+      good:    { symbol: "✓", title: "Good" },
+      mistake: { symbol: "?", title: "Mistake" },
+      blunder: { symbol: "??", title: "Blunder" },
+      mate:    { symbol: "#", title: "Mate" }
+    };
     const FILES = "abcdefgh";
     const WIKI_SCALES = {
       wiki_std: { p: 1, n: 3.5, b: 3.5, r: 5.25, q: 10, k: 0 },
@@ -346,6 +368,17 @@
           };
           sq.appendChild(img);
         }
+        if (last && last.to[0] === r && last.to[1] === c) {
+          const badgeKey = last.isMate ? "mate" : last.tag;
+          const meta = BADGE_META[badgeKey];
+          if (meta) {
+            const badge = document.createElement("span");
+            badge.className = `move-badge ${badgeKey}`;
+            badge.title = meta.title;
+            badge.textContent = meta.symbol;
+            sq.appendChild(badge);
+          }
+        }
         boardEl.appendChild(sq);
       }
       const bal = materialBalance(board, scaleSelectEl.value);
@@ -360,14 +393,30 @@
       document.querySelectorAll(".move-btn").forEach(btn => btn.classList.toggle("active", Number(btn.dataset.ply) === ply));
     }
 
+    function createMoveButton(mv, targetPly) {
+      const btn = document.createElement("button");
+      btn.className = "move-btn flex-fill";
+      btn.dataset.ply = targetPly;
+      btn.append(document.createTextNode(mv.san));
+      const key = mv.isMate ? "mate" : mv.tag;
+      if (BADGE_META[key]) {
+        const dot = document.createElement("span");
+        dot.className = `move-dot ${key}`;
+        dot.title = BADGE_META[key].title;
+        btn.appendChild(dot);
+      }
+      btn.onclick = () => goTo(targetPly);
+      return btn;
+    }
+
     function renderMoves() {
       moveListEl.innerHTML = "";
       for (let i = 0; i < game.moves.length; i += 2) {
         const row = document.createElement("div");
         row.className = "d-flex align-items-center gap-2 py-1 border-bottom border-secondary-subtle";
         row.insertAdjacentHTML("beforeend", `<span class="text-secondary" style="width:34px">${i / 2 + 1}.</span>`);
-        const wBtn = document.createElement("button"); wBtn.className = "move-btn flex-fill"; wBtn.dataset.ply = i + 1; wBtn.textContent = game.moves[i].san; wBtn.onclick = () => goTo(i + 1); row.appendChild(wBtn);
-        if (game.moves[i + 1]) { const bBtn = document.createElement("button"); bBtn.className = "move-btn flex-fill"; bBtn.dataset.ply = i + 2; bBtn.textContent = game.moves[i + 1].san; bBtn.onclick = () => goTo(i + 2); row.appendChild(bBtn); }
+        row.appendChild(createMoveButton(game.moves[i], i + 1));
+        if (game.moves[i + 1]) row.appendChild(createMoveButton(game.moves[i + 1], i + 2));
         moveListEl.appendChild(row);
       }
     }
@@ -389,6 +438,7 @@
           }
           sfStatusEl.textContent = `Stockfish 19: menganalisis ${i + 1}/${game.states.length} (depth ${depth})...`;
           recomputeSummary();
+          renderMoves();
           if (ply === i || ply === i - 1) renderBoard();
         }
         sfStatusEl.textContent = `Stockfish 19: selesai (depth ${depth}).`;
