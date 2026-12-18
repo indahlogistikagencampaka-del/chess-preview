@@ -70,6 +70,12 @@
         <small class="text-secondary" id="metaLine">Masukkan username untuk memuat history game.</small>
       </div>
       <div class="d-flex flex-wrap gap-2 align-items-center">
+        <select id="engineSelect" class="form-select form-select-sm bg-dark text-light border-secondary" style="width:auto">
+          <option value="src/engine/stockfish-19-lite-single.js" selected>SF 19 Lite Single (Aman GitHub Pages)</option>
+          <option value="src/engine/stockfish-19-lite.js">SF 19 Lite (Multi-thread)</option>
+          <option value="src/engine/stockfish-19-single.js">SF 19 Single</option>
+          <option value="src/engine/stockfish-19.js">SF 19 Full</option>
+        </select>
         <select id="depthSelect" class="form-select form-select-sm bg-dark text-light border-secondary" style="width:auto">
           <option value="8">Depth 8 (Cepat)</option>
           <option value="12" selected>Depth 12 (Seimbang)</option>
@@ -440,7 +446,7 @@
     const boardEl = document.getElementById("board"), moveListEl = document.getElementById("moveList"), reviewNoteEl = document.getElementById("reviewNote");
     const statusBarEl = document.getElementById("statusBar"), metaLineEl = document.getElementById("metaLine"), evalSummaryEl = document.getElementById("evalSummary");
     const errorBoxEl = document.getElementById("errorBox"), sfStatusEl = document.getElementById("sfStatus"), ccStatusEl = document.getElementById("ccStatus");
-    const scaleSelectEl = document.getElementById("scaleSelect"), depthSelectEl = document.getElementById("depthSelect");
+    const engineSelectEl = document.getElementById("engineSelect"), scaleSelectEl = document.getElementById("scaleSelect"), depthSelectEl = document.getElementById("depthSelect");
     const ccUserEl = document.getElementById("ccUsername"), ccArchiveEl = document.getElementById("ccArchive"), ccGameEl = document.getElementById("ccGame");
 
     function recomputeSummary() {
@@ -612,6 +618,17 @@
         ccArchiveEl.disabled = false;
         await loadGamesForArchive(archives[0]);
       } catch (e) { ccStatusEl.textContent = `Gagal: ${e.message}`; }
+    };
+
+    engineSelectEl.onchange = () => {
+      analysisToken++;
+      analyzing = false;
+      sf19.dispose();
+      sf19.url = engineSelectEl.value;
+      for (const st of game.states) st.eval = null;
+      sfStatusEl.textContent = `Stockfish: ganti ke ${engineSelectEl.options[engineSelectEl.selectedIndex].text}...`;
+      renderBoard();
+      if (game.moves.length) analyzeFullGame();
     };
 
     ccArchiveEl.onchange = async () => { if (ccArchiveEl.value) await loadGamesForArchive(ccArchiveEl.value); };
