@@ -30,29 +30,33 @@
     .coord { position: absolute; font-size: 10px; font-weight: 700; opacity: 0.72; pointer-events: none; color: #1b1f24; }
     .coord.rank { top: 3px; left: 4px; }
     .coord.file { bottom: 2px; right: 4px; }
-    .move-badge {
-      position: absolute; top: 2px; right: 2px; width: 19px; height: 19px; border-radius: 999px;
+    .review-badge {
+      position: absolute; top: -5px; right: -5px; width: 26px; height: 26px; border-radius: 999px;
       display: flex; align-items: center; justify-content: center;
-      font-size: 10px; font-weight: 800; line-height: 1; color: #fff;
-      border: 1.5px solid #12151a; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
-      z-index: 3; pointer-events: none;
+      border: 2px solid #12151a; box-shadow: 0 2px 6px rgba(0,0,0,.6);
+      z-index: 4; pointer-events: none;
     }
-    .move-badge.good    { background: #238636; }
-    .move-badge.mistake { background: #d29922; color: #111; }
-    .move-badge.blunder { background: #da3633; }
-    .move-badge.mate    { background: #2f81f7; }
-    .move-dot { display: inline-block; width: 7px; height: 7px; border-radius: 999px; margin-left: 5px; vertical-align: middle; }
-    .move-dot.good    { background: #238636; }
-    .move-dot.mistake { background: #d29922; }
-    .move-dot.blunder { background: #da3633; }
+    .review-badge svg { width: 15px; height: 15px; display: block; }
+    .review-badge.book    { background: #a88764; color: #fff; }
+    .review-badge.good    { background: #96bc4b; color: #fff; }
+    .review-badge.mistake { background: #ffa459; color: #111; }
+    .review-badge.blunder { background: #ca3431; color: #fff; }
+    .review-badge.mate    { background: #2f81f7; color: #fff; }
+    .move-dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; margin-left: 5px; vertical-align: middle; }
+    .move-dot.book    { background: #a88764; }
+    .move-dot.good    { background: #96bc4b; }
+    .move-dot.mistake { background: #ffa459; }
+    .move-dot.blunder { background: #ca3431; }
     .move-dot.mate    { background: #2f81f7; }
     .move-list { max-height: 330px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; }
     .move-btn { border: 0; background: transparent; color: #d0d7de; padding: 2px 6px; border-radius: 5px; text-align: left; }
     .move-btn:hover { background: #2a3240; }
     .move-btn.active { background: #2f81f7; color: #fff; font-weight: 600; }
-    .badge-blunder { background: #da3633; }
-    .badge-mistake { background: #d29922; color: #111; }
-    .badge-good    { background: #238636; }
+    .badge-book    { background: #a88764; color: #fff; }
+    .badge-blunder { background: #ca3431; color: #fff; }
+    .badge-mistake { background: #ffa459; color: #111; }
+    .badge-good    { background: #96bc4b; color: #111; }
+    .badge-mate    { background: #2f81f7; color: #fff; }
   </style>
 </head>
 <body class="py-4">
@@ -161,11 +165,27 @@
       p: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_pdt45.svg"
     };
     const GLYPHS = { K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙", k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟" };
-    const BADGE_META = {
-      good:    { symbol: "✓", title: "Good" },
-      mistake: { symbol: "?", title: "Mistake" },
-      blunder: { symbol: "??", title: "Blunder" },
-      mate:    { symbol: "#", title: "Mate" }
+    const REVIEW_ICONS = {
+      book: {
+        title: "Book Move",
+        svg: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h11a2 2 0 0 1 2 2v13.5a.5.5 0 0 1-.8.4L15 17.5H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm1 3v2h8V7H7zm0 4v2h6v-2H7z"/></svg>`
+      },
+      good: {
+        title: "Good Move",
+        svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`
+      },
+      mistake: {
+        title: "Mistake",
+        svg: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4a4.5 4.5 0 0 0-4.5 4.5h2.5a2 2 0 1 1 2 2c-1.4 0-2.5 1-2.5 2.5V15h2.5v-1.2c0-.5.3-.8 1-1.2A4.5 4.5 0 0 0 12 4zm-1.4 13.3v2.7h2.8v-2.7h-2.8z"/></svg>`
+      },
+      blunder: {
+        title: "Blunder",
+        svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>`
+      },
+      mate: {
+        title: "Checkmate",
+        svg: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 18h16v2H4v-2zm1-2L3.5 8l5 3.5L12 6l3.5 5.5 5-3.5L19 16H5z"/></svg>`
+      }
     };
     const FILES = "abcdefgh";
     const WIKI_SCALES = {
@@ -185,7 +205,7 @@
       constructor(url) { this.url = url; this.worker = null; this.ready = false; this.queue = Promise.resolve(); this.waiters = []; }
       async init() {
         if (this.ready) return true;
-        if (location.protocol === "file:") throw new Error("Worker diblokir di file:// (pakai GitHub Pages / localhost)");
+        if (location.protocol === "file:") throw new Error("Worker diblokir di file://");
         const blob = new Blob([`importScripts(${JSON.stringify(this.url)});`], { type: "application/javascript" });
         const blobUrl = URL.createObjectURL(blob);
         this.worker = new Worker(blobUrl);
@@ -194,13 +214,13 @@
           const line = typeof ev.data === "string" ? ev.data : (ev.data?.data || "");
           for (const w of this.waiters) w(line);
         };
-        await this.sendAndWait("uci", (l) => l.trim() === "uciok", 15000);
+        await this.sendAndWait("uci", (l) => l.trim() === "uciok", 25000);
         this.worker.postMessage("setoption name Hash value 32");
-        await this.sendAndWait("isready", (l) => l.trim() === "readyok", 10000);
+        await this.sendAndWait("isready", (l) => l.trim() === "readyok", 15000);
         this.ready = true;
         return true;
       }
-      sendAndWait(cmd, matchFn, timeoutMs = 15000) {
+      sendAndWait(cmd, matchFn, timeoutMs = 25000) {
         return new Promise((resolve, reject) => {
           const lines = [];
           const timer = setTimeout(() => { cleanup(); reject(new Error(`Timeout UCI: ${cmd}`)); }, timeoutMs);
@@ -290,25 +310,42 @@
       text.textContent = label;
     }
 
-    function classifyByEval(beforeEv, afterEv, moverColor, isMate) {
-      if (isMate) return { tag: "good", deltaText: "Skakmat" };
+    function classifyByEval(beforeEv, afterEv, moverColor, isMate, plyIdx) {
+      if (isMate) return { tag: "mate", deltaText: "Skakmat" };
       const toWhite = (ev) => !ev ? null : (ev.mate != null ? (ev.mate > 0 ? 10000 : -10000) : (ev.cp != null ? ev.cp : null));
       const b = toWhite(beforeEv), a = toWhite(afterEv);
-      if (b === null || a === null) return { tag: "normal", deltaText: "" };
+      if (b === null || a === null) {
+        if (plyIdx <= 6) return { tag: "book", deltaText: "Pembukaan / teori" };
+        return { tag: "good", deltaText: "Estimasi cepat" };
+      }
       const lossCp = moverColor === "w" ? (b - a) : (a - b);
       if (lossCp >= 250) return { tag: "blunder", deltaText: `Δ ${(lossCp / 100).toFixed(2)} pion` };
       if (lossCp >= 100) return { tag: "mistake", deltaText: `Δ ${(lossCp / 100).toFixed(2)} pion` };
-      if (lossCp <= -100) return { tag: "good", deltaText: "Akurat / menguntungkan" };
-      return { tag: "normal", deltaText: "" };
+      if (plyIdx <= 6 && Math.abs(lossCp) < 40) return { tag: "book", deltaText: "Langkah buku" };
+      return { tag: "good", deltaText: lossCp <= -100 ? "Akurat / menguntungkan" : "Solid" };
+    }
+
+    function applyFallbackTags(gameObj) {
+      for (let i = 0; i < gameObj.moves.length; i++) {
+        const mv = gameObj.moves[i];
+        if (mv.isMate) { mv.tag = "mate"; continue; }
+        const beforeMat = materialBalance(gameObj.states[i].board, "wiki_std");
+        const afterMat = materialBalance(gameObj.states[i + 1].board, "wiki_std");
+        const loss = mv.color === "w" ? (beforeMat - afterMat) : (afterMat - beforeMat);
+        if (loss >= 2.5) { mv.tag = "blunder"; mv.note = `${mv.color === "w" ? "Putih" : "Hitam"} kehilangan materi besar (${mv.san}).`; }
+        else if (loss >= 1.0) { mv.tag = "mistake"; mv.note = `${mv.color === "w" ? "Putih" : "Hitam"} kehilangan materi (${mv.san}).`; }
+        else if (i < 6) { mv.tag = "book"; mv.note = `Langkah pembukaan ${mv.san}.`; }
+        else { mv.tag = "good"; mv.note = `${mv.color === "w" ? "Putih" : "Hitam"} memainkan ${mv.san}.`; }
+      }
     }
 
     function buildGameFromPGN(pgn) {
       if (typeof Chess !== "function") {
-        return { header: {}, states: [{ board: START_BOARD, fen: START_FEN, eval: null }], moves: [], good: 0, mistakes: 0, blunders: 0, error: "chess.js gagal dimuat dari CDN." };
+        return { header: {}, states: [{ board: START_BOARD, fen: START_FEN, eval: null }], moves: [], error: "chess.js gagal dimuat." };
       }
       const chess = new Chess();
       if (!pgn || !chess.load_pgn(pgn, { sloppy: true })) {
-        return { header: {}, states: [{ board: START_BOARD, fen: START_FEN, eval: null }], moves: [], good: 0, mistakes: 0, blunders: 0 };
+        return { header: {}, states: [{ board: START_BOARD, fen: START_FEN, eval: null }], moves: [] };
       }
       const verboseMoves = chess.history({ verbose: true });
       const replay = new Chess();
@@ -321,10 +358,12 @@
           san: applied.san, color: applied.color,
           from: squareToRC(applied.from), to: squareToRC(applied.to),
           isMate: replay.in_checkmate(), isCheck: replay.in_check(),
-          tag: "normal", note: `${applied.color === "w" ? "Putih" : "Hitam"} memainkan ${applied.san}.`
+          tag: "good", note: `${applied.color === "w" ? "Putih" : "Hitam"} memainkan ${applied.san}.`
         });
       }
-      return { header: chess.header(), states, moves, good: 0, mistakes: 0, blunders: 0 };
+      const built = { header: chess.header(), states, moves };
+      applyFallbackTags(built);
+      return built;
     }
 
     let game = buildGameFromPGN(""), ply = 0, flipped = false, timer = null, fetchedGames = [], analyzing = false;
@@ -335,9 +374,15 @@
     const ccUserEl = document.getElementById("ccUsername"), ccArchiveEl = document.getElementById("ccArchive"), ccGameEl = document.getElementById("ccGame");
 
     function recomputeSummary() {
-      let good = 0, mistakes = 0, blunders = 0;
-      for (const m of game.moves) { if (m.tag === "good" || m.isMate) good++; else if (m.tag === "mistake") mistakes++; else if (m.tag === "blunder") blunders++; }
-      evalSummaryEl.textContent = `Good/Mate: ${good} · Mistake: ${mistakes} · Blunder: ${blunders}`;
+      let book = 0, good = 0, mistake = 0, blunder = 0, mate = 0;
+      for (const m of game.moves) {
+        if (m.isMate || m.tag === "mate") mate++;
+        else if (m.tag === "book") book++;
+        else if (m.tag === "blunder") blunder++;
+        else if (m.tag === "mistake") mistake++;
+        else good++;
+      }
+      evalSummaryEl.textContent = `Book: ${book} · Good: ${good} · Mistake: ${mistake} · Blunder: ${blunder}${mate ? ` · Mate: ${mate}` : ""}`;
     }
 
     function renderBoard() {
@@ -370,14 +415,12 @@
         }
         if (last && last.to[0] === r && last.to[1] === c) {
           const badgeKey = last.isMate ? "mate" : last.tag;
-          const meta = BADGE_META[badgeKey];
-          if (meta) {
-            const badge = document.createElement("span");
-            badge.className = `move-badge ${badgeKey}`;
-            badge.title = meta.title;
-            badge.textContent = meta.symbol;
-            sq.appendChild(badge);
-          }
+          const icon = REVIEW_ICONS[badgeKey] || REVIEW_ICONS.good;
+          const badge = document.createElement("span");
+          badge.className = `review-badge ${badgeKey}`;
+          badge.title = icon.title;
+          badge.innerHTML = icon.svg;
+          sq.appendChild(badge);
         }
         boardEl.appendChild(sq);
       }
@@ -387,8 +430,9 @@
       if (ply === 0) reviewNoteEl.textContent = st.eval ? `Posisi awal · Best SF19: ${st.eval.bestmove}` : "Posisi awal. Klik Analisis Full SF19 atau jalankan langkah.";
       else {
         const m = game.moves[ply - 1];
-        const cls = m.tag === "blunder" ? "badge-blunder" : m.tag === "mistake" ? "badge-mistake" : m.tag === "good" ? "badge-good" : "bg-secondary";
-        reviewNoteEl.innerHTML = `<span class="badge ${cls} me-1">${m.tag}</span>${m.note}`;
+        const key = m.isMate ? "mate" : m.tag;
+        const icon = REVIEW_ICONS[key] || REVIEW_ICONS.good;
+        reviewNoteEl.innerHTML = `<span class="badge badge-${key} me-1">${icon.title}</span>${m.note}`;
       }
       document.querySelectorAll(".move-btn").forEach(btn => btn.classList.toggle("active", Number(btn.dataset.ply) === ply));
     }
@@ -399,10 +443,11 @@
       btn.dataset.ply = targetPly;
       btn.append(document.createTextNode(mv.san));
       const key = mv.isMate ? "mate" : mv.tag;
-      if (BADGE_META[key]) {
+      const icon = REVIEW_ICONS[key];
+      if (icon) {
         const dot = document.createElement("span");
         dot.className = `move-dot ${key}`;
-        dot.title = BADGE_META[key].title;
+        dot.title = icon.title;
         btn.appendChild(dot);
       }
       btn.onclick = () => goTo(targetPly);
@@ -431,10 +476,10 @@
           if (!game.states[i].eval) game.states[i].eval = await sf19.evaluateFEN(game.states[i].fen, depth);
           if (i > 0) {
             const mv = game.moves[i - 1];
-            const cls = classifyByEval(game.states[i - 1].eval, game.states[i].eval, mv.color, mv.isMate);
+            const cls = classifyByEval(game.states[i - 1].eval, game.states[i].eval, mv.color, mv.isMate, i);
             mv.tag = cls.tag;
             const best = game.states[i - 1].eval?.bestmove;
-            mv.note = `${mv.color === "w" ? "Putih" : "Hitam"} memainkan ${mv.san}` + (mv.isMate ? " (Skakmat)." : ".") + (cls.deltaText ? ` ${cls.deltaText}.` : "") + (best && cls.tag !== "good" ? ` Alternatif SF19: ${best}.` : "");
+            mv.note = `${mv.color === "w" ? "Putih" : "Hitam"} memainkan ${mv.san}` + (mv.isMate ? " (Skakmat)." : ".") + (cls.deltaText ? ` ${cls.deltaText}.` : "") + (best && cls.tag !== "good" && cls.tag !== "book" ? ` Alternatif SF19: ${best}.` : "");
           }
           sfStatusEl.textContent = `Stockfish 19: menganalisis ${i + 1}/${game.states.length} (depth ${depth})...`;
           recomputeSummary();
@@ -442,7 +487,7 @@
           if (ply === i || ply === i - 1) renderBoard();
         }
         sfStatusEl.textContent = `Stockfish 19: selesai (depth ${depth}).`;
-      } catch (e) { sfStatusEl.textContent = `Stockfish 19: ${e.message}`; }
+      } catch (e) { sfStatusEl.textContent = `Stockfish 19: ${e.message} (badge estimasi aktif)`; }
       finally { analyzing = false; }
     }
 
@@ -451,7 +496,7 @@
 
     function runAutoReview(pgn) {
       stopPlay(); errorBoxEl.textContent = "";
-      game = buildGameFromPGN(pgn); ply = 0;
+      game = buildGameFromPGN(pgn); ply = game.moves.length;
       if (game.error) errorBoxEl.textContent = game.error;
       const h = game.header;
       metaLineEl.textContent = `${h.White || "White"} (${h.WhiteElo || "?"}) vs ${h.Black || "Black"} (${h.BlackElo || "?"}) · Hasil: ${h.Result || "*"} · ECO: ${h.ECO || "-"}`;
