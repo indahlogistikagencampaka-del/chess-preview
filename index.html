@@ -23,7 +23,8 @@
     .sq.light { background: var(--light-sq); }
     .sq.dark  { background: var(--dark-sq); }
     .sq.last  { box-shadow: inset 0 0 0 999px var(--last-move); }
-    .piece-glyph { font-size: clamp(26px, 5.8vw, 48px); line-height: 1; pointer-events: none; }
+    .piece-img { width: 84%; height: 84%; object-fit: contain; pointer-events: none; }
+    .piece-fallback { font-size: clamp(26px, 5.8vw, 48px); line-height: 1; pointer-events: none; }
     .piece-w { color: #ffffff; -webkit-text-stroke: 1.4px #111317; paint-order: stroke fill; filter: drop-shadow(0 1px 1px rgba(0,0,0,.45)); }
     .piece-b { color: #16191f; -webkit-text-stroke: 0.8px #e2e8f0; paint-order: stroke fill; }
     .coord { position: absolute; font-size: 10px; font-weight: 700; opacity: 0.72; pointer-events: none; color: #1b1f24; }
@@ -129,6 +130,20 @@
   <script src="https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.min.js"></script>
   <script>
     const SF19_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/stockfish@19.0.2/src/stockfish-19-lite-single.js";
+    const COMMONS_SVG = {
+      K: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_klt45.svg",
+      Q: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_qlt45.svg",
+      R: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_rlt45.svg",
+      B: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_blt45.svg",
+      N: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_nlt45.svg",
+      P: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_plt45.svg",
+      k: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_kdt45.svg",
+      q: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_qdt45.svg",
+      r: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_rdt45.svg",
+      b: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_bdt45.svg",
+      n: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_ndt45.svg",
+      p: "https://commons.wikimedia.org/wiki/Special:FilePath/Chess_pdt45.svg"
+    };
     const GLYPHS = { K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙", k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟" };
     const FILES = "abcdefgh";
     const WIKI_SCALES = {
@@ -148,7 +163,7 @@
       constructor(url) { this.url = url; this.worker = null; this.ready = false; this.queue = Promise.resolve(); this.waiters = []; }
       async init() {
         if (this.ready) return true;
-        if (location.protocol === "file:") throw new Error("Worker diblokir di file:// (pakai localhost)");
+        if (location.protocol === "file:") throw new Error("Worker diblokir di file:// (pakai GitHub Pages / localhost)");
         const blob = new Blob([`importScripts(${JSON.stringify(this.url)});`], { type: "application/javascript" });
         const blobUrl = URL.createObjectURL(blob);
         this.worker = new Worker(blobUrl);
@@ -318,7 +333,18 @@
         const piece = board[r][c];
         if (piece) {
           const key = piece.color === "w" ? piece.type.toUpperCase() : piece.type.toLowerCase();
-          sq.insertAdjacentHTML("beforeend", `<span class="piece-glyph ${piece.color === "w" ? "piece-w" : "piece-b"}">${GLYPHS[key]}</span>`);
+          const img = document.createElement("img");
+          img.className = "piece-img";
+          img.src = COMMONS_SVG[key];
+          img.alt = key;
+          img.referrerPolicy = "no-referrer";
+          img.onerror = () => {
+            img.replaceWith(Object.assign(document.createElement("span"), {
+              className: `piece-fallback ${piece.color === "w" ? "piece-w" : "piece-b"}`,
+              textContent: GLYPHS[key]
+            }));
+          };
+          sq.appendChild(img);
         }
         boardEl.appendChild(sq);
       }
